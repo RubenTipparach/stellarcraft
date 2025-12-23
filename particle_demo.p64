@@ -1,0 +1,264 @@
+picotron cartridge // www.picotron.net
+version 2
+
+:: gfx/
+:: gfx/0.gfx
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA0LTE0IDA5OjMxOjI3Iixtb2RpZmllZD0iMjAyNS0w
+NC0xNCAxMjowNTo0MCIscmV2aXNpb249Mjk1XV1sejQAfgAAABIxAADzIXtbMF09e2JtcD1weHUA
+QyAQEATwVgcQB8AX0BfABxAH8FYsZmxhZ3M9MCxwYW5feAgAy3k9MCx6b29tPTh9LD4AH-AxAP--
+-------------------------------------------------------------9dQbT04fX0=
+:: gfx/.info.pod
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA0LTE0IDEwOjQ2OjEwIixtb2RpZmllZD0iMjAyNS0w
+NC0xNCAxMjowNzowMSJdXQ==
+:: map/
+:: map/0.map
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA0LTE0IDA5OjMxOjI3Iixtb2RpZmllZD0iMjAyNS0w
+NC0xNCAxMjowNTo0MCIscmV2aXNpb249MjkyXV1sejQAaAAAAFgQAADwCHt7Ym1wPXVzZXJkYXRh
+KCJpMTYiLDMyAwAvIjABAP--------------------vxCCIpLGhpZGRlbj1mYWxzZSxwYW5feD0w
+CADSeT0wLHRpbGVfaD0xNgoAEHcKAIB6b29tPTF9fQ==
+:: map/.info.pod
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA0LTE0IDEwOjQ2OjEwIixtb2RpZmllZD0iMjAyNS0w
+NC0xNCAxMjowNzowMSJdXQ==
+:: sfx/
+:: sfx/0.sfx
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA0LTE0IDA5OjMxOjI4Iixtb2RpZmllZD0iMjAyNS0w
+NC0xNCAxMjowNTo0MCIscmV2aXNpb249MjkzXV1sejQAoAAAAAsKAAD-MHB4dQADKAAABAAED0AQ
+Ag4AAaABIAKgDgAPEAAN8MoBAgNADw_QBAUGB0AMkAgJCgtADJAPDA8NDw4MQAzw-wEA6-8nqgEQ
+Bg8gEAEgASAB8AACEAIOEAEgDyEgATAPQPDDDygP--DGD-gKD-8PgA-3Dw0B8AkBEAYOMAD-----
+-70f-wEArM-ID0AADxBA--_w8P8BAP-qUP----8p
+:: sfx/.info.pod
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA0LTE0IDEwOjQ2OjEwIixtb2RpZmllZD0iMjAyNS0w
+NC0xNCAxMjowNzowMSJdXQ==
+:: example.lua
+--[[pod_format="raw",created="2025-04-14 12:03:05",modified="2025-04-14 12:05:40",revision=45]]
+function _init()
+	water = create_particle_group(2000)
+end
+
+function _update()
+	for i = 0,7 do
+		water:add_particle(
+			12, -- colour
+			vec(0,10), -- initial position
+			vec(3+rnd(1)-rnd(1),rnd(0.2)-rnd(0.2)), -- initial velocity
+			vec(0,0.04), -- acceleration
+			0.02+rnd(0.02), -- drag
+			100+rnd(60) -- lifetime in frames
+		)
+	end
+	water:update()
+end
+
+function _draw()
+	cls(1)
+	water:draw()
+end
+
+:: main.lua
+--[[pod_format="raw",created="2025-04-14 09:31:27",modified="2025-04-14 12:05:40",revision=2782]]
+-- Basic particle system
+
+-- Note: due to batch drawing, performance depends ONLY
+--   on the maximum number of particles in a group.
+--   As such, try to set this as close as possible to the
+--   maximum number of active particles you'll need.
+
+do
+
+local ParticleGroup = {}
+
+function create_particle_group(max_particles)
+	return ParticleGroup:new(max_particles)
+end
+
+-- Create a new instance of particle group
+-- max_particles: the maximum number of particles to be
+--   drawn
+function ParticleGroup:new(max_particles)
+	local pg = {}
+	for k,v in pairs(ParticleGroup) do pg[k]=v end
+	
+	-- Initialise values
+	pg.max_particles = max_particles
+	pg.next_to_set = 0
+	
+	-- Draw args are used for the batch draw
+	-- pset() takes 3 arguments, therefore we
+	-- need a 3 x n_particles matrix
+	-- If you wanted to switch to e.g. circfill,
+	-- you would need to switch the 3 to a 4.
+	pg.draw_args = userdata("f64",3,max_particles)
+	
+	-- Various state tracking data
+	pg.pos = userdata("f64",2,max_particles)
+	pg.vel = userdata("f64",2,max_particles)
+	pg.acc = userdata("f64",2,max_particles)
+	pg.drag = userdata("f64",2,max_particles)
+	pg.life_rem = userdata("i32",1,max_particles)
+	return pg
+end
+
+-- Add a new particle to the group
+-- colour: the colour of the particle
+-- pos: vector containing the initial position
+-- vel: vector containing the initial velocity
+-- acc: vector containing constant acceleration to be
+--   applied each frame (e.g. gravity)
+-- drag: how much particle decelerate each frame, should
+--   be between 0 and 1, with higher being more deceleration
+--   0.01 to 0.04 usually works well?
+-- max_frames: how many frames the particle will exist
+--   before being removed.
+function ParticleGroup:add_particle(
+	colour,pos,vel,acc,drag,max_frames
+)
+	local idx = self.next_to_set
+	-- next_to_set loops through the 'slots' for particles,
+	-- so oldest will eventually be replaced
+	self.next_to_set = (self.next_to_set+1)%self.max_particles
+	
+	-- transfer the arguments to the new particle
+	self.draw_args:set(2,idx,colour)
+	self.pos:set(0,idx,pos:get(0,2))
+	self.vel:set(0,idx,vel:get(0,2))
+	self.acc:set(0,idx,acc:get(0,2))
+	self.drag:set(0,idx,1-drag,1-drag)
+	self.life_rem:set(0,idx,max_frames)
+end
+
+function ParticleGroup:update()
+	-- Reduce remaining life
+	self.life_rem:sub(1,true)
+	self.life_rem:max(0,true)
+	-- Create a mask of those with 0 life remaining
+	local msk = (1/(self.life_rem+1)):convert("f64")
+	-- Push all those particles far away
+	self.pos:max(msk*10000,true,0,0,1,1,2,self.max_particles)
+
+	-- Update position, then apply drag and add acceleration
+	self.pos:add(self.vel,true)
+	self.vel:mul(self.drag,true)
+	self.vel:add(self.acc,true)
+	
+	-- Copy the new position to the draw arguments
+	self.pos:blit(self.draw_args,0,0,0,0,2,self.max_particles)
+end
+
+function ParticleGroup:draw()
+	pset(self.draw_args)
+end
+
+end
+
+function _init()
+	water = create_particle_group(2000)
+	sparklers = {}
+	for i = 1,20 do
+		add(sparklers,create_particle_group(60))
+	end
+	tck = 0
+	
+	smoke = create_particle_group(500)
+	
+	fire = create_particle_group(300)
+	
+	drift = 0.2
+end
+
+function _update()
+	if tck%60 == 0 then
+		explosion = create_particle_group(250)
+		local pos = vec(300+rnd(100),50+rnd(100))
+		for i = 0,249 do
+			local a,az = rnd(1), sin(rnd(1))
+			local c = ({10,9,8})[ceil(rnd(3))]
+			water:add_particle(
+				c,
+				pos,
+				vec(az*sin(a),az*cos(a)),
+				vec(0,0.04),
+				0.02+rnd(0.02),
+				rnd(60)
+			)
+		end
+	end
+	
+	tck+=1
+	
+	
+	for i = 0,7 do
+		water:add_particle(
+			12,
+			vec(0,10),
+			vec(3+rnd(1)-rnd(1),rnd(0.2)-rnd(0.2)),
+			vec(0,0.04),
+			0.02+rnd(0.02),
+			100+rnd(60)
+		)
+	end
+	water:update()
+	
+	for i = 1,20 do
+		for _ = 1,2 do
+			sparklers[i]:add_particle(
+				10,
+				vec(i*20+60,270),
+				vec(rnd(0.4)-rnd(0.4),-3+rnd(0.5)-rnd(0.5)),
+				vec(0,0.04),
+				0.03,
+				30
+			)
+		end
+		sparklers[i]:update()
+	end
+	
+	local c = ({6,5,22})[ceil(rnd(3))]
+	drift += rnd(0.2)-0.1
+	drift = mid(drift,0,1)
+	local ad = drift+rnd(0.05)-rnd(0.05)
+	smoke:add_particle(
+		c,
+		vec(200+rnd(4)-rnd(4),120),
+		vec(rnd(0.1)-rnd(0.1),0),
+		vec(ad*0.01,-0.01),
+		0.02,
+		250-50*ad+rnd(30)-rnd(30)
+	)
+	smoke:update()
+	
+	c = ({8,9,10})[ceil(rnd(3))]
+	for i = 0,4 do
+		fire:add_particle(
+		c,
+		vec(200+rnd(6)-rnd(6),122),
+		vec(rnd(0.1)-rnd(0.1),0),
+		vec(0,-0.007),
+		0.05,
+		20+rnd(50)
+	)
+	fire:update()
+	end
+end
+
+function _draw()
+	cls(1)
+	water:draw()
+	for i = 1,20 do
+		sparklers[i]:draw()
+	end
+	smoke:draw()
+	fire:draw()
+	print("Total particles: 4000",5,200,8)
+	print("CPU: "..flr(stat(1)/0.9*100).."%",5,210,8)
+	print("FPS: "..flr(stat(7)),5,220,8)
+end
+
+:: .info.pod
+b64$LS1bW3BvZCxhdXRob3I9Ik1hdHQgU3V0dG9uIixjcmVhdGVkPSIyMDI1LTA0LTE0IDEwOjA0
+OjE4Iixtb2RpZmllZD0iMjAyNS0wNC0xNCAxMjowNzowMSIsbm90ZXM9IiIscnVudGltZT0xNyx0
+aXRsZT0iUGFydGljbGUgc3lzdGVtIGRlbW8iLHZlcnNpb249IjAuMS4wIix3b3Jrc3BhY2VzPXt7
+bG9jYXRpb249ImdmeC8wLmdmeCIsd29ya3NwYWNlX2luZGV4PTJ9LHtsb2NhdGlvbj0ibWFwLzAu
+bWFwIix3b3Jrc3BhY2VfaW5kZXg9M30se2xvY2F0aW9uPSJzZngvMC5zZngiLHdvcmtzcGFjZV9p
+bmRleD00fSx7bG9jYXRpb249Im1haW4ubHVhIix3b3Jrc3BhY2VfaW5kZXg9N30se2xvY2F0aW9u
+PSJleGFtcGxlLmx1YSIsd29ya3NwYWNlX2luZGV4PTd9fV1d
+:: [eoc]
